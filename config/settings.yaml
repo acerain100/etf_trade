@@ -1,0 +1,87 @@
+# ETF recommendation settings. Edit freely; every value marked PLACEHOLDER is a
+# guess that has not been decided yet (see the plan doc's "Open questions").
+
+# --- Universe -----------------------------------------------------------------
+# Default list of liquid ETFs. Add or remove tickers here; the group is only used
+# for labelling in the report and the prompt.
+universe:
+  # Broad market
+  SPY: {name: "S&P 500", group: broad_us}
+  QQQ: {name: "Nasdaq 100", group: broad_us}
+  IWM: {name: "Russell 2000 small caps", group: broad_us}
+  MDY: {name: "S&P MidCap 400", group: broad_us}
+  EFA: {name: "Developed markets ex-US", group: international}
+  EEM: {name: "Emerging markets", group: international}
+  # Sectors
+  XLK: {name: "Technology", group: sector}
+  XLF: {name: "Financials", group: sector}
+  XLV: {name: "Health care", group: sector}
+  XLE: {name: "Energy", group: sector}
+  XLI: {name: "Industrials", group: sector}
+  XLY: {name: "Consumer discretionary", group: sector}
+  XLP: {name: "Consumer staples", group: sector}
+  XLU: {name: "Utilities", group: sector}
+  XLB: {name: "Materials", group: sector}
+  XLC: {name: "Communication services", group: sector}
+  VNQ: {name: "US real estate (REITs)", group: sector}
+  # Bonds
+  SHY: {name: "1-3 year Treasuries", group: bonds}
+  IEF: {name: "7-10 year Treasuries", group: bonds}
+  TLT: {name: "20+ year Treasuries", group: bonds}
+  LQD: {name: "Investment-grade corporates", group: bonds}
+  TIP: {name: "TIPS (inflation-protected)", group: bonds}
+  # Real assets
+  GLD: {name: "Gold", group: commodities}
+  DBC: {name: "Broad commodities", group: commodities}
+
+benchmark: SPY
+
+# --- Signals ------------------------------------------------------------------
+signals:
+  history_period: "2y"        # how much daily history to download
+  momentum_windows:           # trading days; 21 ~ 1 month
+    mom_3m: 63
+    mom_6m: 126
+    mom_12m: 252
+  skip_recent_days: 21        # 12-month momentum skips the latest month (classic 12-1)
+  trend_window: 200           # price vs 200-day simple moving average
+  volatility_window: 63       # annualised stdev of daily returns
+  # Composite score = weighted sum of cross-sectional z-scores.
+  weights:
+    mom_3m: 0.25
+    mom_6m: 0.25
+    mom_12m: 0.30
+    trend: 0.20
+    volatility: -0.15         # negative: higher volatility lowers the score
+
+# --- Risk limits (enforced in code, not left to Claude) -----------------------
+risk:
+  max_position_weight: 0.20   # PLACEHOLDER: at most 20% of the account in one ETF
+  max_trades_per_week: 5      # PLACEHOLDER: buys + sells across all runs in 7 days
+  min_cash_weight: 0.0        # PLACEHOLDER: keep at least this much in cash
+  allow_short: false          # no shorting
+  allow_leverage: false       # weights must sum to <= 1
+  min_weight_change: 0.02     # ignore rebalances smaller than 2 percentage points
+
+# --- Account / broker / cadence (all open) ------------------------------------
+account:
+  broker: null                # PLACEHOLDER: none in phase 1, you place trades by hand
+  account_type: null          # PLACEHOLDER: taxable or retirement
+  size_usd: null              # PLACEHOLDER: leave null to work in percentages only
+cadence: daily_pre_open       # PLACEHOLDER: once per trading day before 8:30 AM Central
+portfolio_file: config/portfolio.yaml
+
+# --- Claude -------------------------------------------------------------------
+claude:
+  model: claude-opus-5-5
+  effort: high
+  max_tokens: 16000
+  server_side_fallback: true  # re-run on a fallback model if the request is declined
+
+# --- Optional news headlines --------------------------------------------------
+news:
+  enabled: false              # turn on to send recent headlines to Claude
+  top_n_tickers: 8            # only fetch news for the highest-ranked tickers
+  headlines_per_ticker: 3
+
+runs_dir: runs

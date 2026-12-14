@@ -1,0 +1,8 @@
+# Your current holdings as weights of the account (0.10 = 10%).
+# Update this after you place trades. Anything not listed is treated as cash.
+as_of: null
+holdings: {}
+# Example:
+# holdings:
+#   SPY: 0.30
+#   IEF: 0.20

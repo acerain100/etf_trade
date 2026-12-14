@@ -1,0 +1,89 @@
+"""End-to-end run with the real Anthropic SDK and a fake HTTP server."""
+import json
+from pathlib import Path
+
+import httpx2 as httpx
+import yaml
+
+import anthropic
+from etf_trade.cli import main
+
+ANSWER = {
+    "market_view": "Growth and gold lead; long Treasuries are in a downtrend.",
+    "picks": [
+        {"ticker": "QQQ", "action": "buy", "target_weight": 0.2, "confidence": "high",
+         "reason": "Top score with strong 6 and 12 month momentum."},
+        {"ticker": "GLD", "action": "buy", "target_weight": 0.15, "confidence": "medium",
+         "reason": "Positive momentum and low volatility."},
+        {"ticker": "TLT", "action": "sell", "target_weight": 0.0, "confidence": "medium",
+         "reason": "Below its 200-day average with negative momentum."},
+        {"ticker": "SPY", "action": "buy", "target_weight": 0.3, "confidence": "low",
+         "reason": "Over the limit on purpose, to test the risk check."},
+    ],
+    "cash_weight": 0.65,
+    "risks": ["A sharp rate cut could reverse the bond trend."],
+}
+
+
+def fake_client(captured: list):
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.append({"url": str(request.url), "headers": dict(request.headers),
+                         "body": json.loads(request.content)})
+        return httpx.Response(200, json={
+            "id": "msg_test", "type": "message", "role": "assistant",
+            "model": "claude-opus-5-5", "stop_reason": "end_turn", "stop_sequence": None,
+            "content": [{"type": "text", "text": json.dumps(ANSWER)}],
+            "usage": {"input_tokens": 1000, "output_tokens": 300},
+        })
+    return anthropic.Anthropic(api_key="test",
+                               http_client=httpx.Client(transport=httpx.MockTransport(handler)))
+
+
+def write_settings(tmp_path: Path, prices) -> tuple[Path, Path]:
+    settings = yaml.safe_load(open("config/settings.yaml"))
+    settings["universe"] = {t: {"name": t, "group": "test"} for t in prices.columns}
+    settings["runs_dir"] = str(tmp_path / "runs")
+    settings["portfolio_file"] = str(tmp_path / "portfolio.yaml")
+    (tmp_path / "portfolio.yaml").write_text(yaml.safe_dump({"holdings": {"TLT": 0.1}}))
+    cfg = tmp_path / "settings.yaml"
+    cfg.write_text(yaml.safe_dump(settings))
+    csv = tmp_path / "prices.csv"
+    prices.to_csv(csv)
+    return cfg, csv
+
+
+def test_full_run_with_claude(tmp_path, prices, capsys):
+    cfg, csv = write_settings(tmp_path, prices)
+    captured: list = []
+    rc = main(["--config", str(cfg), "--prices-csv", str(csv),
+               "--journal", str(tmp_path / "none.csv")], client=fake_client(captured))
+    assert rc == 0
+
+    req = captured[0]
+    assert req["url"].endswith("/v1/messages")
+    body = req["body"]
+    assert body["model"] == "claude-opus-5-5"
+    assert body["thinking"] == {"type": "adaptive"}
+    assert body["output_config"]["effort"] == "high"
+    assert body["output_config"]["format"]["type"] == "json_schema"
+    assert body["fallbacks"] == "default"
+    assert "server-side-fallback-2026-07-01" in req["headers"]["anthropic-beta"]
+    assert '"TLT": 0.1' in body["messages"][0]["content"]
+
+    report = capsys.readouterr().out
+    assert "| SELL | TLT |" in report
+    assert "| BUY | QQQ |" in report
+    assert "SPY buy to 30.0%: target 30.0% is above the 20% position limit" in report
+
+    run_dir = next((tmp_path / "runs").iterdir())
+    result = json.loads((run_dir / "result.json").read_text())
+    assert [t["ticker"] for t in result["approved_trades"]] == ["TLT", "QQQ", "GLD"]
+    assert (run_dir / "signals.csv").exists()
+    assert "prompt" in json.loads((run_dir / "inputs.json").read_text())
+
+
+def test_signals_only_run(tmp_path, prices, capsys):
+    cfg, csv = write_settings(tmp_path, prices)
+    assert main(["--config", str(cfg), "--prices-csv", str(csv), "--no-claude", "--no-save"]) == 0
+    out = capsys.readouterr().out
+    assert "Signals only" in out and "## Signal ranking" in out
