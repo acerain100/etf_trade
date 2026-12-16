@@ -134,6 +134,13 @@ Notifications are off by default, and a failed notification never stops a run.
 4. In `config/settings.yaml`, set `notify:` → `enabled: true`.
 5. Send a test message: `python -m etf_trade.notify --test`
 
+If the test prints `CERTIFICATE_VERIFY_FAILED`, update with `git pull` and
+`pip install -r requirements.txt`. The notifier now uses the `certifi`
+certificate bundle. If the error still appears, run the certificate installer
+that comes with python.org's Python: in Finder, open Applications → Python 3.13
+and double-click **Install Certificates.command**. The Terminal command is
+`open "/Applications/Python 3.13/Install Certificates.command"`.
+
 Anyone who knows the topic name can read its messages. The messages hold
 tickers, weights and costs but no account details. Keep the topic private, and
 run `--setup` again after deleting `config/ntfy_topic` if you want a new one.
