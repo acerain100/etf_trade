@@ -120,7 +120,7 @@ claude:
   server_side_fallback: true
   research:
     enabled: true                   # let Claude read recent earnings, filings and news on the web
-    max_searches: 20                # web searches per review (each costs a little)
+    max_searches: 20                # web searches per review (about $0.01 each, plus tokens)
     top_candidates: 12              # research the best-scoring names that pass the screen, plus holdings
 
 prices_history_period: "2y"

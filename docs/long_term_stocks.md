@@ -47,7 +47,8 @@ Price is context only (12-month return, distance from the 1-year high).
 
 ## What Claude does
 
-1. **Research:** with web search and fetch, Claude reads the latest earnings
+1. **Research:** with web search (the same helper as the ETF news research,
+   `etf_trade/research.py`), Claude reads the latest earnings
    releases, 10-K/10-Q filings and recent news for the top 12 names that pass
    the screen plus everything you hold, and writes dated notes with sources.
    Turn off with `--no-research` or `claude.research.enabled: false`.

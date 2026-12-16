@@ -54,7 +54,8 @@ def _holdings_line(stock_holdings: dict[str, float], etf_weight: float) -> str:
 
 def render_review(table: pd.DataFrame, stock_holdings: dict[str, float], etf_weight: float,
                   flags: dict[str, list[str]], as_of: str, review=None,
-                  checked: CheckedReview | None = None, research_used: bool = False) -> str:
+                  checked: CheckedReview | None = None, research_used: bool = False,
+                  cost: dict[str, float] | None = None) -> str:
     out = [f"# Long-term stock review, {as_of}", "",
            "Suggestions only. Nothing has been traded. Long-term picks: no need to act "
            "the same day, but check the price before placing any order.", "",
@@ -104,6 +105,9 @@ def render_review(table: pd.DataFrame, stock_holdings: dict[str, float], etf_wei
     else:
         out += ["Ranking only (Claude was not called).", ""] + _flags_section(flags)
     out += ["## Fundamentals ranking", "", ranking_table(table), ""]
+    if cost:
+        out += [f"Estimated API cost of this review: ${cost['total_usd']:.2f} "
+                f"(research ${cost['research_usd']:.2f}, picks ${cost['picks_usd']:.2f}).", ""]
     return "\n".join(out)
 
 

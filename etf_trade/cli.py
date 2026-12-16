@@ -14,9 +14,23 @@ from .signals import compute_signals
 from .stocks.theses import load_stock_holdings
 
 
-def pick_session(now_local: datetime, midday_after: str = "10:00") -> str:
-    h, m = (int(x) for x in midday_after.split(":"))
-    return "pre_open" if now_local.time() < time(h, m) else "midday"
+SESSIONS = ("pre_open", "midday", "after_close")
+
+
+def _hhmm(s: str) -> time:
+    h, m = (int(x) for x in s.split(":"))
+    return time(h, m)
+
+
+def pick_session(now_local: datetime, market_open: str = "08:30",
+                 market_close: str = "15:00") -> str:
+    """Which run this is, from the local time: before the open, during, or after."""
+    t = now_local.time()
+    if t < _hhmm(market_open):
+        return "pre_open"
+    if t < _hhmm(market_close):
+        return "midday"
+    return "after_close"
 
 
 def main(argv: list[str] | None = None, client=None, now: datetime | None = None) -> int:
@@ -30,8 +44,11 @@ def main(argv: list[str] | None = None, client=None, now: datetime | None = None
     ap.add_argument("--no-claude", action="store_true",
                     help="only compute and print the signal ranking")
     ap.add_argument("--no-save", action="store_true", help="do not write a run folder")
-    ap.add_argument("--session", choices=["auto", "pre_open", "midday"], default="auto",
-                    help="which daily run this is (auto: pick from the Central time)")
+    ap.add_argument("--no-research", action="store_true",
+                    help="skip the web search for news and policy")
+    ap.add_argument("--session", choices=["auto", *SESSIONS], default="auto",
+                    help="which daily run this is; checked against the clock "
+                         "(auto: before the open, during market hours, or after the close)")
     ap.add_argument("--force", action="store_true",
                     help="run even on a weekend or market holiday")
     args = ap.parse_args(argv)
@@ -40,8 +57,12 @@ def main(argv: list[str] | None = None, client=None, now: datetime | None = None
     cadence = settings.get("cadence") or {}
     tz = ZoneInfo(cadence.get("timezone", "America/Chicago"))
     now_local = now or datetime.now(tz)
-    session = (args.session if args.session != "auto"
-               else pick_session(now_local, cadence.get("midday_after", "10:00")))
+    session = pick_session(now_local, cadence.get("market_open", "08:30"),
+                           cadence.get("market_close", "15:00"))
+    if args.session not in ("auto", session):
+        # e.g. a midday cron job that ran late because the computer was asleep
+        print(f"note: asked for a {args.session} run, but it is {now_local:%H:%M} "
+              f"{now_local.tzname()}, so this run counts as {session}", file=sys.stderr)
     if now_local.weekday() >= 5 and not args.force:
         print(f"{now_local:%A}: market closed, skipping (use --force to run anyway)")
         return 0
@@ -56,14 +77,15 @@ def main(argv: list[str] | None = None, client=None, now: datetime | None = None
               else fetch_prices(tickers, settings["signals"].get("history_period", "2y")))
     prices = prices[[t for t in tickers if t in prices.columns]]
     signals = compute_signals(prices, settings["signals"])
-    if (session == "midday" and not args.force and not args.prices_csv
+    if (session != "pre_open" and not args.force and not args.prices_csv
             and signals["as_of"].max() != now_local.date().isoformat()):
-        print(f"No prices for today ({now_local:%Y-%m-%d}); market holiday? Skipping midday run.")
+        print(f"No prices for today ({now_local:%Y-%m-%d}); market holiday? "
+              f"Skipping this {session} run.")
         return 0
 
     trades_left = max(0, int(risk["max_trades_per_week"]) - trades_in_last_days(args.journal))
 
-    rec = checked = meta = None
+    rec = checked = meta = research = None
     inputs = {"settings": settings, "holdings": holdings, "stock_weight": stock_weight,
               "trades_left": trades_left,
               "session": session, "run_time": now_local.isoformat()}
@@ -77,18 +99,40 @@ def main(argv: list[str] | None = None, client=None, now: datetime | None = None
             from .news import fetch_headlines
             top = list(signals.index[: int(news_cfg.get("top_n_tickers", 8))])
             headlines = fetch_headlines(top, int(news_cfg.get("headlines_per_ticker", 3)))
+        research_cfg = settings.get("research") or {}
+        if research_cfg.get("enabled", True) and not args.no_research:
+            from .research import build_etf_research_prompt, web_research
+            question = build_etf_research_prompt(
+                signals, universe, holdings, now_local.date().isoformat(),
+                int(research_cfg.get("lookback_days", 14)),
+                int(research_cfg.get("focus_top_n", 6)))
+            cfg = {**(settings.get("claude") or {}), **research_cfg}
+            try:
+                research = web_research(question, cfg, client=client)
+                inputs["research_prompt"] = question
+            except Exception as e:  # news is extra context; never lose the run over it
+                print(f"warning: news research failed ({e}); continuing with signals only",
+                      file=sys.stderr)
+                inputs["research_error"] = str(e)
         prompt = build_user_prompt(signals, universe, holdings, risk, trades_left, headlines,
-                                   session=session, stock_weight=stock_weight)
+                                   session=session, research=research,
+                                   stock_weight=stock_weight)
         inputs["prompt"] = prompt
         rec, meta = get_recommendation(prompt, settings.get("claude") or {}, client=client)
         checked = check_recommendation(rec, holdings, set(signals.index), risk, trades_left,
                                        reserved_weight=stock_weight)
+        from .cost import run_cost
+        meta["cost_estimate"] = run_cost(research.meta if research else None, meta,
+                                         (settings.get("claude") or {}).get("pricing"))
 
     report_md = render_report(signals, universe, holdings, trades_left, rec, checked,
-                              session=session, stock_weight=stock_weight)
+                              session=session, research=research,
+                              cost=(meta or {}).get("cost_estimate"),
+                              stock_weight=stock_weight)
     print(report_md)
     if not args.no_save:
         run_dir = save_run(settings.get("runs_dir", "runs"), report_md, signals, inputs,
-                           rec, checked, meta, now=now_local, session=session)
+                           rec, checked, meta, now=now_local, session=session,
+                           research=research)
         print(f"Saved this run to {run_dir}/", file=sys.stderr)
     return 0

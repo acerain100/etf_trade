@@ -156,7 +156,7 @@ def test_buy_needs_screen_pass_and_cash(table, cfg):
 
 
 def test_etf_run_reserves_stock_sleeve(risk_cfg):
-    rec = Recommendation(market_view="m", cash_weight=0.0, risks=[], picks=[
+    rec = Recommendation(market_view="m", cash_weight=0.0, risks=[], news_factors=[], picks=[
         Pick(ticker="SPY", action="buy", target_weight=0.2, confidence="high", reason="r"),
         Pick(ticker="QQQ", action="buy", target_weight=0.2, confidence="medium", reason="r")])
     checked = check_recommendation(rec, {"IEF": 0.5}, {"SPY", "QQQ", "IEF"}, risk_cfg, 5,
@@ -233,7 +233,8 @@ def test_full_review_then_adopt(files, capsys):
     assert main(args(files, "review"), client=fake_client(captured), now=REVIEW_DAY) == 0
 
     research1, research2, decision = (c["body"] for c in captured)
-    assert [t["type"] for t in research1["tools"]] == ["web_search_20260318", "web_fetch_20260318"]
+    assert [t["type"] for t in research1["tools"]] == ["web_search_20260318"]
+    assert research1["system"].startswith("You are an equity research assistant")
     assert research1["tools"][0]["max_uses"] == 20
     assert "PFE (PFE)" in research1["messages"][0]["content"]
     # pause_turn: the paused response is sent back unchanged to resume.
@@ -249,6 +250,7 @@ def test_full_review_then_adopt(files, capsys):
 
     report = capsys.readouterr().out
     assert "| SELL | PFE |" in report and "| BUY | MSFT |" in report
+    assert "Estimated API cost of this review: $" in report
     assert "AAPL buy to 8.0%: target 8.0% is above the 5% per-stock limit" in report
     assert "Sell if: Azure growth below 15% for two quarters" in report
 

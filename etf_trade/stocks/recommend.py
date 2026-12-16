@@ -1,7 +1,8 @@
 """Claude's part of a review: research recent results, then structured picks.
 
 Two requests:
-1. Research (optional): Claude uses web search and fetch to read the latest
+1. Research (optional): Claude uses web search (shared helper in
+   etf_trade/research.py) to read the latest
    earnings releases, filings and news for the candidates and holdings, and
    writes dated notes with sources.
 2. Decision: Claude gets the fundamentals table, the code's sell-rule flags,
@@ -16,7 +17,6 @@ from typing import Any, Literal
 import pandas as pd
 from pydantic import BaseModel
 
-WEB_TOOLS_VERSION = "20260318"
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
 
@@ -184,30 +184,13 @@ def _check_stop(r, what: str) -> None:
         raise RuntimeError(f"Claude's {what} was cut off; raise claude.max_tokens in config/stocks.yaml")
 
 
-def run_research(prompt: str, cfg: dict[str, Any], client, max_continuations: int = 4):
-    """Return (notes text, list of response metadata)."""
+def run_research(prompt: str, cfg: dict[str, Any], client):
+    """Web research via the shared helper; returns a ResearchBrief with [n] sources."""
+    from ..research import web_research
+
     research = cfg.get("research") or {}
-    kw = _base_kwargs(cfg)
-    kw["system"] = RESEARCH_SYSTEM
-    kw["tools"] = [
-        {"type": f"web_search_{WEB_TOOLS_VERSION}", "name": "web_search",
-         "max_uses": int(research.get("max_searches", 20))},
-        {"type": f"web_fetch_{WEB_TOOLS_VERSION}", "name": "web_fetch",
-         "max_uses": int(research.get("max_searches", 20))},
-    ]
-    messages: list[dict[str, Any]] = [{"role": "user", "content": prompt}]
-    metas = []
-    texts: list[str] = []
-    for _ in range(max_continuations + 1):
-        r = client.beta.messages.create(messages=messages, **kw)
-        metas.append(_meta(r))
-        _check_stop(r, "research")
-        texts += [b.text for b in r.content if getattr(b, "type", "") == "text"]
-        if r.stop_reason != "pause_turn":
-            break
-        # The server-side tool loop paused; send the response back unchanged to resume.
-        messages.append({"role": "assistant", "content": r.content})
-    return "\n".join(t for t in texts if t.strip()).strip(), metas
+    rcfg = {**cfg, "max_searches": int(research.get("max_searches", 20))}
+    return web_research(prompt, rcfg, client=client, system=RESEARCH_SYSTEM)
 
 
 def get_review(prompt: str, cfg: dict[str, Any], client):

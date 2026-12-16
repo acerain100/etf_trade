@@ -106,22 +106,33 @@ def main(argv: list[str] | None = None, client=None, now: datetime | None = None
                 client = anthropic.Anthropic()
             claude_cfg = cfg.get("claude") or {}
             research_cfg = claude_cfg.get("research") or {}
-            notes, metas = None, []
+            notes, brief = None, None
             if research_cfg.get("enabled", True) and not args.no_research:
                 names = candidates(table, stock_holdings, int(research_cfg.get("top_candidates", 12)))
                 rprompt = build_research_prompt(table, names, as_of)
                 inputs["research_prompt"] = rprompt
-                notes, metas = run_research(rprompt, claude_cfg, client)
-                research_used = bool(notes)
+                try:
+                    brief = run_research(rprompt, claude_cfg, client)
+                except Exception as e:  # research is optional; never lose the review over it
+                    print(f"warning: research failed ({e}); continuing with the numbers only",
+                          file=sys.stderr)
+                    inputs["research_error"] = str(e)
+                if brief and brief.text:
+                    notes = brief.text + ("\n\nSources:\n" + brief.sources_block()
+                                          if brief.sources else "")
+                    research_used = True
             prompt = build_decision_prompt(table, stock_holdings, etf_weight, theses, flags,
                                            cfg["risk"], as_of, notes)
             inputs["prompt"] = prompt
             review, meta = get_review(prompt, claude_cfg, client)
             checked = check_review(review, stock_holdings, table, cfg["risk"], etf_weight, flags)
             last = table["last_price"] if "last_price" in table else table["price"]
+            from ..cost import run_cost
+            cost = run_cost(brief.meta if brief else None, meta, claude_cfg.get("pricing"))
             result = {
-                "claude": {"research": metas, "review": meta},
-                "research_notes": notes,
+                "claude": {"research": brief.meta if brief else None, "review": meta},
+                "cost_estimate": cost,
+                "research": brief.to_dict() if brief else None,
                 "review": review.model_dump(),
                 "approved_trades": [asdict(t) for t in checked.trades],
                 "holds": checked.holds,
@@ -132,7 +143,7 @@ def main(argv: list[str] | None = None, client=None, now: datetime | None = None
                 "prices": {t: float(v) for t, v in last.dropna().items()},
             }
         md = render_review(table, stock_holdings, etf_weight, flags, as_of, review, checked,
-                           research_used)
+                           research_used, cost=(result or {}).get("cost_estimate"))
 
     print(md)
     if not args.no_save:
