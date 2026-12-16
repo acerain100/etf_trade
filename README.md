@@ -38,12 +38,13 @@ python -m etf_trade                # full run with Claude
 python -m etf_trade --no-claude    # signal ranking only, no API call
 ```
 
-Each run is either `pre_open` or `midday`. By default (`--session auto`) the
-script picks from the Central time: before 10:00 AM is pre-open, later is midday.
-Weekends are skipped, and a midday run is skipped when there are no prices for
-today (a market holiday). `--force` runs anyway.
+Each run is labelled from the Central time: before the 8:30 AM open it is
+`pre_open` (last close), during market hours `midday` (intraday prices), and
+after the 3:00 PM close `after_close` (today's close). Weekends are skipped, and
+a midday or after-close run is skipped when there are no prices for today (a
+market holiday). `--force` runs anyway.
 
-Other options: `--session pre_open|midday`, `--force`, `--prices-csv FILE` to use saved prices, `--portfolio FILE`,
+Other options: `--force`, `--prices-csv FILE` to use saved prices, `--portfolio FILE`,
 `--journal FILE`, `--no-save`.
 
 After you place trades:

@@ -92,11 +92,21 @@ def test_full_run_with_claude(tmp_path, prices, capsys):
 
 def test_signals_only_run(tmp_path, prices, capsys):
     cfg, csv = write_settings(tmp_path, prices)
-    assert main(["--config", str(cfg), "--prices-csv", str(csv), "--no-claude", "--no-save",
-                 "--session", "midday"], now=MONDAY_PRE_OPEN) == 0
+    assert main(["--config", str(cfg), "--prices-csv", str(csv), "--no-claude", "--no-save"],
+                now=datetime(2026, 12, 14, 11, 30, tzinfo=CT)) == 0
     out = capsys.readouterr().out
     assert "Signals only" in out and "## Signal ranking" in out
     assert out.startswith("# Midday ETF recommendations, intraday prices of")
+
+
+def test_evening_run_is_after_close_even_if_asked_for_midday(tmp_path, prices, capsys):
+    cfg, csv = write_settings(tmp_path, prices)
+    seven_pm = datetime(2026, 12, 15, 19, 0, tzinfo=CT)
+    assert main(["--config", str(cfg), "--prices-csv", str(csv), "--no-claude", "--no-save",
+                 "--session", "midday"], now=seven_pm) == 0
+    captured = capsys.readouterr()
+    assert captured.out.startswith("# After-close ETF recommendations, closing prices of")
+    assert "so this run counts as after_close" in captured.err
 
 
 def test_weekend_is_skipped(tmp_path, prices, capsys):
@@ -108,8 +118,12 @@ def test_weekend_is_skipped(tmp_path, prices, capsys):
 
 
 def test_pick_session_by_central_time():
-    assert pick_session(datetime(2026, 12, 14, 7, 45, tzinfo=CT)) == "pre_open"
-    assert pick_session(datetime(2026, 12, 14, 11, 30, tzinfo=CT)) == "midday"
+    day = lambda h, m: datetime(2026, 12, 14, h, m, tzinfo=CT)
+    assert pick_session(day(7, 45)) == "pre_open"
+    assert pick_session(day(8, 30)) == "midday"
+    assert pick_session(day(14, 59)) == "midday"
+    assert pick_session(day(15, 0)) == "after_close"
+    assert pick_session(day(19, 0)) == "after_close"
 
 
 def test_midday_skips_when_no_prices_for_today(tmp_path, prices, capsys, monkeypatch):
@@ -117,4 +131,4 @@ def test_midday_skips_when_no_prices_for_today(tmp_path, prices, capsys, monkeyp
     monkeypatch.setattr("etf_trade.cli.fetch_prices", lambda tickers, period: prices)
     holiday_noon = datetime(2026, 12, 25, 11, 30, tzinfo=CT)  # prices end in 2026-02
     assert main(["--config", str(cfg), "--no-claude"], now=holiday_noon) == 0
-    assert "Skipping midday run" in capsys.readouterr().out
+    assert "Skipping this midday run" in capsys.readouterr().out

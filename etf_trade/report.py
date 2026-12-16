@@ -40,8 +40,8 @@ def render_report(
     session: str = "pre_open",
 ) -> str:
     as_of = signals["as_of"].max()
-    label = "Midday" if session == "midday" else "Pre-open"
-    basis = "intraday prices" if session == "midday" else "close"
+    label = {"midday": "Midday", "after_close": "After-close"}.get(session, "Pre-open")
+    basis = "intraday prices" if session == "midday" else "closing prices"
     out = [f"# {label} ETF recommendations, {basis} of {as_of}", ""]
     out.append("These are suggestions only. Nothing has been traded. "
                "Check prices before placing any order.")

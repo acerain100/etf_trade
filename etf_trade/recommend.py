@@ -75,6 +75,9 @@ def build_user_prompt(
         header = (f"Midday run. Signals use today's intraday prices ({as_of}); the latest "
                   "day is not a full session. The investor also got a pre-open "
                   "recommendation today, so change course only if something moved.")
+    elif session == "after_close":
+        header = (f"After-close run. Signals as of today's market close {as_of}. "
+                  "Any trades would be placed at the next open.")
     else:
         header = f"Pre-open run. Signals as of market close {as_of}."
     parts = [

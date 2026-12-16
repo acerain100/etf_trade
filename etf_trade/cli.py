@@ -13,9 +13,23 @@ from .report import render_report, save_run
 from .signals import compute_signals
 
 
-def pick_session(now_local: datetime, midday_after: str = "10:00") -> str:
-    h, m = (int(x) for x in midday_after.split(":"))
-    return "pre_open" if now_local.time() < time(h, m) else "midday"
+SESSIONS = ("pre_open", "midday", "after_close")
+
+
+def _hhmm(s: str) -> time:
+    h, m = (int(x) for x in s.split(":"))
+    return time(h, m)
+
+
+def pick_session(now_local: datetime, market_open: str = "08:30",
+                 market_close: str = "15:00") -> str:
+    """Which run this is, from the local time: before the open, during, or after."""
+    t = now_local.time()
+    if t < _hhmm(market_open):
+        return "pre_open"
+    if t < _hhmm(market_close):
+        return "midday"
+    return "after_close"
 
 
 def main(argv: list[str] | None = None, client=None, now: datetime | None = None) -> int:
@@ -29,8 +43,9 @@ def main(argv: list[str] | None = None, client=None, now: datetime | None = None
     ap.add_argument("--no-claude", action="store_true",
                     help="only compute and print the signal ranking")
     ap.add_argument("--no-save", action="store_true", help="do not write a run folder")
-    ap.add_argument("--session", choices=["auto", "pre_open", "midday"], default="auto",
-                    help="which daily run this is (auto: pick from the Central time)")
+    ap.add_argument("--session", choices=["auto", *SESSIONS], default="auto",
+                    help="which daily run this is; checked against the clock "
+                         "(auto: before the open, during market hours, or after the close)")
     ap.add_argument("--force", action="store_true",
                     help="run even on a weekend or market holiday")
     args = ap.parse_args(argv)
@@ -39,8 +54,12 @@ def main(argv: list[str] | None = None, client=None, now: datetime | None = None
     cadence = settings.get("cadence") or {}
     tz = ZoneInfo(cadence.get("timezone", "America/Chicago"))
     now_local = now or datetime.now(tz)
-    session = (args.session if args.session != "auto"
-               else pick_session(now_local, cadence.get("midday_after", "10:00")))
+    session = pick_session(now_local, cadence.get("market_open", "08:30"),
+                           cadence.get("market_close", "15:00"))
+    if args.session not in ("auto", session):
+        # e.g. a midday cron job that ran late because the computer was asleep
+        print(f"note: asked for a {args.session} run, but it is {now_local:%H:%M} "
+              f"{now_local.tzname()}, so this run counts as {session}", file=sys.stderr)
     if now_local.weekday() >= 5 and not args.force:
         print(f"{now_local:%A}: market closed, skipping (use --force to run anyway)")
         return 0
@@ -53,9 +72,10 @@ def main(argv: list[str] | None = None, client=None, now: datetime | None = None
               else fetch_prices(tickers, settings["signals"].get("history_period", "2y")))
     prices = prices[[t for t in tickers if t in prices.columns]]
     signals = compute_signals(prices, settings["signals"])
-    if (session == "midday" and not args.force and not args.prices_csv
+    if (session != "pre_open" and not args.force and not args.prices_csv
             and signals["as_of"].max() != now_local.date().isoformat()):
-        print(f"No prices for today ({now_local:%Y-%m-%d}); market holiday? Skipping midday run.")
+        print(f"No prices for today ({now_local:%Y-%m-%d}); market holiday? "
+              f"Skipping this {session} run.")
         return 0
 
     trades_left = max(0, int(risk["max_trades_per_week"]) - trades_in_last_days(args.journal))
