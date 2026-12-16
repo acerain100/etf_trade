@@ -13,6 +13,7 @@ import json
 import os
 import secrets
 import shutil
+import ssl
 import subprocess
 import sys
 import urllib.request
@@ -81,10 +82,24 @@ def _send_ntfy(title: str, message: str, ntfy_cfg: dict[str, Any], cfg: dict[str
     token = os.environ.get("ETF_TRADE_NTFY_TOKEN")  # only for a protected self-hosted server
     if token:
         req.add_header("Authorization", f"Bearer {token}")
-    with urllib.request.urlopen(req, timeout=10) as resp:
+    with urllib.request.urlopen(req, timeout=10, context=_ssl_context()) as resp:
         if resp.status >= 300:
             return f"failed: HTTP {resp.status}"
     return "sent"
+
+
+def _ssl_context() -> ssl.SSLContext:
+    """Verify HTTPS with certifi's CA bundle when available.
+
+    The python.org installer for macOS ships without system certificates, so the
+    default context fails with CERTIFICATE_VERIFY_FAILED until the user runs
+    "Install Certificates.command". certifi avoids that.
+    """
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except ImportError:
+        return ssl.create_default_context()
 
 
 def _send_mac(title: str, message: str) -> str:

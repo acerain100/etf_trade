@@ -17,8 +17,9 @@ class FakeResp:
 @pytest.fixture
 def sent(monkeypatch):
     calls = {"ntfy": [], "mac": []}
-    def urlopen(req, timeout):
+    def urlopen(req, timeout, context=None):
         calls["ntfy"].append((req.full_url, json.loads(req.data)))
+        calls.setdefault("ctx", []).append(context)
         return FakeResp()
     def run(cmd, **kw):
         calls["mac"].append(cmd)
@@ -36,7 +37,7 @@ ON = {"enabled": True, "ntfy": {"topic": "etf-trade-secret123"}, "mac": {"enable
 
 def test_off_by_default_sends_nothing(sent):
     assert nt.notify("t", "m", {}) == {}
-    assert sent == {"ntfy": [], "mac": []}
+    assert sent["ntfy"] == [] and sent["mac"] == []
 
 
 def test_sends_to_phone_and_mac(sent):
@@ -45,6 +46,10 @@ def test_sends_to_phone_and_mac(sent):
     url, body = sent["ntfy"][0]
     assert url == "https://ntfy.sh"
     assert body["topic"] == "etf-trade-secret123" and body["title"] == "ETF pre-open: 1 trade"
+    import ssl
+    ctx = sent["ctx"][0]
+    assert isinstance(ctx, ssl.SSLContext) and ctx.verify_mode == ssl.CERT_REQUIRED
+    assert len(ctx.get_ca_certs()) > 50  # certifi bundle loaded
     cmd = sent["mac"][0]
     assert cmd[0] == "osascript" and cmd[-2:] == ["ETF pre-open: 1 trade", 'BUY "QQQ" 0% -> 20%']
 
