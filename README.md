@@ -86,6 +86,31 @@ schtasks /Create /TN "ETF pre-open" /SC WEEKLY /D MON,TUE,WED,THU,FRI /ST 07:45 
 schtasks /Create /TN "ETF midday"   /SC WEEKLY /D MON,TUE,WED,THU,FRI /ST 11:30 /TR "$ps -Session midday"
 ```
 
+## Long-term stocks
+
+A separate, slower part for individual companies held for years (the
+"satellite" next to the ETF core). Plan and rules: `docs/long_term_stocks.md`.
+Settings, the 48-stock list and limits: `config/stocks.yaml`.
+
+```bash
+python -m etf_trade.stocks review              # quarterly: research + Claude picks
+python -m etf_trade.stocks review --no-research   # cheaper: numbers only
+python -m etf_trade.stocks review --no-claude  # fundamentals ranking and flags only
+python -m etf_trade.stocks check               # monthly: sell-rule flags, no Claude
+python -m etf_trade.stocks adopt runs/stocks/<run folder>   # after you trade
+```
+
+Put the stocks you hold under `stocks:` in `config/portfolio.yaml`. Runs are
+saved under `runs/stocks/`, theses in `journal/stock_theses.yaml`. Offline
+options: `--fundamentals-csv FILE`, `--prices-csv FILE`.
+
+Schedule (cron, 6 PM on the 22nd):
+
+```
+0 18 22 2,5,8,11 *              /path/to/etf_trade/scripts/run_stocks.sh review
+0 18 22 1,3,4,6,7,9,10,12 *     /path/to/etf_trade/scripts/run_stocks.sh check
+```
+
 ## Configuration
 
 Everything lives in `config/settings.yaml`:

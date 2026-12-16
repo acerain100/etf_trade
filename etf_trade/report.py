@@ -40,6 +40,7 @@ def render_report(
     session: str = "pre_open",
     research=None,
     cost: dict[str, float] | None = None,
+    stock_weight: float = 0.0,
 ) -> str:
     as_of = signals["as_of"].max()
     label = {"midday": "Midday", "after_close": "After-close"}.get(session, "Pre-open")
@@ -68,6 +69,8 @@ def render_report(
         out += ["## Target portfolio after these trades", ""]
         for t, w in checked.target_weights.items():
             out.append(f"- {t}: {w:.1%}")
+        if stock_weight > 0:
+            out.append(f"- Individual stocks (not traded here): {stock_weight:.1%}")
         out.append(f"- Cash: {checked.cash_weight:.1%}")
         out.append("")
         if checked.rejected:

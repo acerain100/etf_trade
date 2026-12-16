@@ -40,7 +40,10 @@ def check_recommendation(
     allowed: set[str],
     risk: dict[str, Any],
     trades_left: int,
+    reserved_weight: float = 0.0,
 ) -> CheckedRecommendation:
+    """reserved_weight: share of the account held outside the ETF list (the
+    long-term stock sleeve). It counts toward the 100% total but is not traded here."""
     max_w = float(risk["max_position_weight"])
     min_cash = float(risk.get("min_cash_weight", 0.0))
     min_change = float(risk.get("min_weight_change", 0.0))
@@ -89,7 +92,7 @@ def check_recommendation(
             continue
         trial = dict(targets)
         trial[tr.ticker] = tr.target_weight
-        invested = sum(trial.values())
+        invested = sum(trial.values()) + reserved_weight
         # Sells always pass this check: they only lower the amount invested.
         if tr.action == "buy" and invested > 1 - min_cash + 1e-9:
             out.rejected.append({
@@ -103,5 +106,5 @@ def check_recommendation(
         out.trades.append(tr)
 
     out.target_weights = {t: w for t, w in sorted(targets.items()) if w > 1e-9}
-    out.cash_weight = max(0.0, 1.0 - sum(out.target_weights.values()))
+    out.cash_weight = max(0.0, 1.0 - sum(out.target_weights.values()) - reserved_weight)
     return out
