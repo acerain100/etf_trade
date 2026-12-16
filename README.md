@@ -14,14 +14,21 @@ An ETF trading assistant, built in phases.
 2. Computes signals for each ETF: 3, 6 and 12 month momentum (12 month skips the
    latest month), price vs its 200-day average, and 3 month volatility. These are
    combined into one score and ranked.
-3. Sends the ranking, your current holdings and your risk rules to Claude
+3. Researches recent news with Claude's web search: Fed and rate news, economic
+   data, tariffs and trade policy, regulation, and sector news for the top-ranked
+   and held ETFs. The brief and its sources go into the report and the run log.
+   Skip it with `--no-research`; if the search fails, the run carries on with
+   signals only.
+4. Sends the ranking, the research brief, your holdings and your risk rules to Claude
    (`claude-opus-5-5`), which returns target weights with a reason for each.
-4. Checks every pick in code against the risk rules (position limit, no shorting,
+5. Checks every pick in code against the risk rules (position limit, no shorting,
    no leverage, cash floor, weekly trade limit, universe only). Picks that break a
    rule are listed as rejected, never as trades.
-5. Prints a short summary and saves the run under `runs/<timestamp>/`:
-   `report.md`, `signals.csv`, `inputs.json` (including the exact prompt) and
-   `result.json` (Claude's answer, approved trades, rejections).
+6. Prints a short summary with the estimated API cost of the run, and saves it
+   under `runs/<timestamp>/`: `report.md`, `signals.csv`, `inputs.json`
+   (including the exact prompts), `research.json` (brief, sources, searches) and
+   `result.json` (Claude's answer, approved trades, rejections, token usage and
+   cost).
 
 ## Setup
 
@@ -92,8 +99,8 @@ Everything lives in `config/settings.yaml`:
   (11:30 AM Central). The midday run uses today's intraday prices.
 - `account`: broker, account type and size, still open.
 - `claude`: model, effort, and server-side fallback if a request is declined.
-- `news`: off by default; turn on to send recent headlines for the top-ranked
-  ETFs to Claude.
+- `research`: the web-search step (on by default), its search cap and lookback.
+- `news`: older yfinance headline feed, off by default.
 
 ## Tests
 

@@ -43,6 +43,8 @@ def main(argv: list[str] | None = None, client=None, now: datetime | None = None
     ap.add_argument("--no-claude", action="store_true",
                     help="only compute and print the signal ranking")
     ap.add_argument("--no-save", action="store_true", help="do not write a run folder")
+    ap.add_argument("--no-research", action="store_true",
+                    help="skip the web search for news and policy")
     ap.add_argument("--session", choices=["auto", *SESSIONS], default="auto",
                     help="which daily run this is; checked against the clock "
                          "(auto: before the open, during market hours, or after the close)")
@@ -80,7 +82,7 @@ def main(argv: list[str] | None = None, client=None, now: datetime | None = None
 
     trades_left = max(0, int(risk["max_trades_per_week"]) - trades_in_last_days(args.journal))
 
-    rec = checked = meta = None
+    rec = checked = meta = research = None
     inputs = {"settings": settings, "holdings": holdings, "trades_left": trades_left,
               "session": session, "run_time": now_local.isoformat()}
     if not args.no_claude:
@@ -93,17 +95,37 @@ def main(argv: list[str] | None = None, client=None, now: datetime | None = None
             from .news import fetch_headlines
             top = list(signals.index[: int(news_cfg.get("top_n_tickers", 8))])
             headlines = fetch_headlines(top, int(news_cfg.get("headlines_per_ticker", 3)))
+        research_cfg = settings.get("research") or {}
+        if research_cfg.get("enabled", True) and not args.no_research:
+            from .research import build_etf_research_prompt, web_research
+            question = build_etf_research_prompt(
+                signals, universe, holdings, now_local.date().isoformat(),
+                int(research_cfg.get("lookback_days", 14)),
+                int(research_cfg.get("focus_top_n", 6)))
+            cfg = {**(settings.get("claude") or {}), **research_cfg}
+            try:
+                research = web_research(question, cfg, client=client)
+                inputs["research_prompt"] = question
+            except Exception as e:  # news is extra context; never lose the run over it
+                print(f"warning: news research failed ({e}); continuing with signals only",
+                      file=sys.stderr)
+                inputs["research_error"] = str(e)
         prompt = build_user_prompt(signals, universe, holdings, risk, trades_left, headlines,
-                                   session=session)
+                                   session=session, research=research)
         inputs["prompt"] = prompt
         rec, meta = get_recommendation(prompt, settings.get("claude") or {}, client=client)
         checked = check_recommendation(rec, holdings, set(signals.index), risk, trades_left)
+        from .cost import run_cost
+        meta["cost_estimate"] = run_cost(research.meta if research else None, meta,
+                                         (settings.get("claude") or {}).get("pricing"))
 
     report_md = render_report(signals, universe, holdings, trades_left, rec, checked,
-                              session=session)
+                              session=session, research=research,
+                              cost=(meta or {}).get("cost_estimate"))
     print(report_md)
     if not args.no_save:
         run_dir = save_run(settings.get("runs_dir", "runs"), report_md, signals, inputs,
-                           rec, checked, meta, now=now_local, session=session)
+                           rec, checked, meta, now=now_local, session=session,
+                           research=research)
         print(f"Saved this run to {run_dir}/", file=sys.stderr)
     return 0

@@ -90,8 +90,23 @@ claude:
   effort: high
   max_tokens: 16000
   server_side_fallback: true  # re-run on a fallback model if the request is declined
+  # Prices used for the cost estimate in each report (USD). Defaults are Claude
+  # Opus 5.5 list prices; uncomment to override.
+  # pricing: {input_per_mtok: 4.0, output_per_mtok: 20.0, web_search_per_1k: 10.0}
 
-# --- Optional news headlines --------------------------------------------------
+# --- News and policy research (web search) ------------------------------------
+# Before each Claude run, Claude searches the web for recent macro and policy
+# news (Fed, data, tariffs, regulation) and sector news for the top-ranked and
+# held ETFs, and the picks cite it. Web search costs $10 per 1,000 searches on
+# top of tokens. Skip it for one run with --no-research.
+research:
+  enabled: true
+  max_searches: 8             # cap on searches per run
+  lookback_days: 14
+  focus_top_n: 6              # sector news for this many top-ranked ETFs, plus holdings
+  effort: medium              # research effort; the recommendation keeps claude.effort
+
+# --- Optional yfinance headlines (older, simpler news source) -----------------
 news:
   enabled: false              # turn on to send recent headlines to Claude
   top_n_tickers: 8            # only fetch news for the highest-ranked tickers
