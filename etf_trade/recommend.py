@@ -60,6 +60,7 @@ def build_user_prompt(
     trades_left: int,
     headlines: dict[str, list[str]] | None = None,
     session: str = "pre_open",
+    stock_weight: float = 0.0,
 ) -> str:
     cols = ["rank", "score", "price", "mom_3m", "mom_6m", "mom_12m", "trend",
             "above_200dma", "volatility"]
@@ -82,6 +83,9 @@ def build_user_prompt(
         table.to_csv(),
         "Current holdings (weights of the account; the rest is cash):",
         json.dumps(holdings or {}, indent=2) if holdings else "None, the account is all cash.",
+        *([f"Individual stocks, managed separately, take {stock_weight:.1%} of the account. "
+           f"Do not include them in picks; your target weights plus cash_weight must add up "
+           f"to {1 - stock_weight:.1%}, not 100%."] if stock_weight > 0 else []),
         "Risk rules:",
         json.dumps({
             "max_position_weight": risk["max_position_weight"],

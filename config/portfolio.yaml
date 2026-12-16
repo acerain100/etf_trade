@@ -1,8 +1,14 @@
 # Your current holdings as weights of the account (0.10 = 10%).
 # Update this after you place trades. Anything not listed is treated as cash.
 as_of: null
+# ETFs (the core), used by `python -m etf_trade`.
 holdings: {}
+# Individual stocks (the long-term satellite), used by `python -m etf_trade.stocks`.
+# The ETF run counts these toward the 100% total but never trades them.
+stocks: {}
 # Example:
 # holdings:
 #   SPY: 0.30
 #   IEF: 0.20
+# stocks:
+#   MSFT: 0.04

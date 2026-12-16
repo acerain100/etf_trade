@@ -11,6 +11,7 @@ from .data import fetch_prices, load_prices_csv
 from .journal import trades_in_last_days
 from .report import render_report, save_run
 from .signals import compute_signals
+from .stocks.theses import load_stock_holdings
 
 
 def pick_session(now_local: datetime, midday_after: str = "10:00") -> str:
@@ -47,7 +48,9 @@ def main(argv: list[str] | None = None, client=None, now: datetime | None = None
     universe = settings["universe"]
     tickers = list(universe)
     risk = settings["risk"]
-    holdings = load_portfolio(args.portfolio or settings.get("portfolio_file", "config/portfolio.yaml"))
+    portfolio_path = args.portfolio or settings.get("portfolio_file", "config/portfolio.yaml")
+    holdings = load_portfolio(portfolio_path)
+    stock_weight = sum(load_stock_holdings(portfolio_path).values())
 
     prices = (load_prices_csv(args.prices_csv) if args.prices_csv
               else fetch_prices(tickers, settings["signals"].get("history_period", "2y")))
@@ -61,7 +64,8 @@ def main(argv: list[str] | None = None, client=None, now: datetime | None = None
     trades_left = max(0, int(risk["max_trades_per_week"]) - trades_in_last_days(args.journal))
 
     rec = checked = meta = None
-    inputs = {"settings": settings, "holdings": holdings, "trades_left": trades_left,
+    inputs = {"settings": settings, "holdings": holdings, "stock_weight": stock_weight,
+              "trades_left": trades_left,
               "session": session, "run_time": now_local.isoformat()}
     if not args.no_claude:
         from .recommend import build_user_prompt, get_recommendation
@@ -74,13 +78,14 @@ def main(argv: list[str] | None = None, client=None, now: datetime | None = None
             top = list(signals.index[: int(news_cfg.get("top_n_tickers", 8))])
             headlines = fetch_headlines(top, int(news_cfg.get("headlines_per_ticker", 3)))
         prompt = build_user_prompt(signals, universe, holdings, risk, trades_left, headlines,
-                                   session=session)
+                                   session=session, stock_weight=stock_weight)
         inputs["prompt"] = prompt
         rec, meta = get_recommendation(prompt, settings.get("claude") or {}, client=client)
-        checked = check_recommendation(rec, holdings, set(signals.index), risk, trades_left)
+        checked = check_recommendation(rec, holdings, set(signals.index), risk, trades_left,
+                                       reserved_weight=stock_weight)
 
     report_md = render_report(signals, universe, holdings, trades_left, rec, checked,
-                              session=session)
+                              session=session, stock_weight=stock_weight)
     print(report_md)
     if not args.no_save:
         run_dir = save_run(settings.get("runs_dir", "runs"), report_md, signals, inputs,
