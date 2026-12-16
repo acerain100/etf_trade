@@ -63,12 +63,22 @@ risk:
   allow_leverage: false       # weights must sum to <= 1
   min_weight_change: 0.02     # ignore rebalances smaller than 2 percentage points
 
-# --- Account / broker / cadence (all open) ------------------------------------
+# --- Account / broker (open) -------------------------------------------------
 account:
   broker: null                # PLACEHOLDER: none in phase 1, you place trades by hand
   account_type: null          # PLACEHOLDER: taxable or retirement
   size_usd: null              # PLACEHOLDER: leave null to work in percentages only
-cadence: daily_pre_open       # PLACEHOLDER: once per trading day before 8:30 AM Central
+
+# --- Cadence ------------------------------------------------------------------
+# Two runs per trading day (decided 2026-12-15). The times are what the
+# scheduler (cron / Task Scheduler) should use; see README "Scheduling".
+cadence:
+  timezone: America/Chicago
+  sessions:
+    pre_open: "07:45"         # before the 8:30 AM Central open; uses the last close
+    midday: "11:30"           # PLACEHOLDER time; uses today's intraday prices
+  # With --session auto, runs before this time count as pre_open, later as midday.
+  midday_after: "10:00"
 portfolio_file: config/portfolio.yaml
 
 # --- Claude -------------------------------------------------------------------

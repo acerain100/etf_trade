@@ -37,9 +37,12 @@ def render_report(
     trades_left: int,
     rec=None,
     checked: CheckedRecommendation | None = None,
+    session: str = "pre_open",
 ) -> str:
     as_of = signals["as_of"].max()
-    out = [f"# ETF recommendations, data as of {as_of}", ""]
+    label = "Midday" if session == "midday" else "Pre-open"
+    basis = "intraday prices" if session == "midday" else "close"
+    out = [f"# {label} ETF recommendations, {basis} of {as_of}", ""]
     out.append("These are suggestions only. Nothing has been traded. "
                "Check prices before placing any order.")
     out.append("")
@@ -89,8 +92,9 @@ def save_run(
     checked: CheckedRecommendation | None = None,
     meta: dict[str, Any] | None = None,
     now: datetime | None = None,
+    session: str = "pre_open",
 ) -> Path:
-    stamp = (now or datetime.now()).strftime("%Y-%m-%d_%H%M%S")
+    stamp = (now or datetime.now()).strftime("%Y-%m-%d_%H%M%S") + f"_{session}"
     run_dir = Path(runs_dir) / stamp
     run_dir.mkdir(parents=True, exist_ok=True)
     (run_dir / "report.md").write_text(report_md)

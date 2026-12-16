@@ -38,7 +38,12 @@ python -m etf_trade                # full run with Claude
 python -m etf_trade --no-claude    # signal ranking only, no API call
 ```
 
-Other options: `--prices-csv FILE` to use saved prices, `--portfolio FILE`,
+Each run is either `pre_open` or `midday`. By default (`--session auto`) the
+script picks from the Central time: before 10:00 AM is pre-open, later is midday.
+Weekends are skipped, and a midday run is skipped when there are no prices for
+today (a market holiday). `--force` runs anyway.
+
+Other options: `--session pre_open|midday`, `--force`, `--prices-csv FILE` to use saved prices, `--portfolio FILE`,
 `--journal FILE`, `--no-save`.
 
 After you place trades:
@@ -46,6 +51,32 @@ After you place trades:
 1. Update `config/portfolio.yaml` with your new weights (0.10 = 10%).
 2. Add one row per order to `journal/trades.csv`
    (`date,ticker,side,quantity,price,note`). The weekly trade limit counts these.
+
+## Scheduling
+
+The computer has to be on and awake at run time. Output goes to `runs/` and a
+log to `logs/scheduled.log`.
+
+**macOS / Linux (cron).** Run `crontab -e` and add (times are the computer's
+local time; these assume it is set to Central):
+
+```
+45 7  * * 1-5  /path/to/etf_trade/scripts/run_scheduled.sh pre_open
+30 11 * * 1-5  /path/to/etf_trade/scripts/run_scheduled.sh midday
+```
+
+On macOS, cron can't see your Claude sign-in from `ant auth login` in some
+setups; if the log shows an authentication error, put `export
+ANTHROPIC_API_KEY=...` in a file outside the repo and `source` it at the top of
+`run_scheduled.sh`.
+
+**Windows (Task Scheduler).** In PowerShell, from the repo folder:
+
+```powershell
+$ps = "powershell -ExecutionPolicy Bypass -File `"$PWD\scripts\run_scheduled.ps1`""
+schtasks /Create /TN "ETF pre-open" /SC WEEKLY /D MON,TUE,WED,THU,FRI /ST 07:45 /TR "$ps -Session pre_open"
+schtasks /Create /TN "ETF midday"   /SC WEEKLY /D MON,TUE,WED,THU,FRI /ST 11:30 /TR "$ps -Session midday"
+```
 
 ## Configuration
 
@@ -56,7 +87,9 @@ Everything lives in `config/settings.yaml`:
 - `signals`: windows and the score weights.
 - `risk`: position limit, weekly trades, cash floor. Values marked
   `PLACEHOLDER` are guesses until you decide.
-- `account`, `cadence`: broker, account type, size and schedule, all still open.
+- `cadence`: two runs per trading day, pre-open (7:45 AM Central) and midday
+  (11:30 AM Central). The midday run uses today's intraday prices.
+- `account`: broker, account type and size, still open.
 - `claude`: model, effort, and server-side fallback if a request is declined.
 - `news`: off by default; turn on to send recent headlines for the top-ranked
   ETFs to Claude.

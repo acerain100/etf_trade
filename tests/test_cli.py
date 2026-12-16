@@ -1,12 +1,17 @@
 """End-to-end run with the real Anthropic SDK and a fake HTTP server."""
 import json
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import httpx2 as httpx
 import yaml
 
 import anthropic
-from etf_trade.cli import main
+from etf_trade.cli import main, pick_session
+
+CT = ZoneInfo("America/Chicago")
+MONDAY_PRE_OPEN = datetime(2026, 12, 14, 7, 45, tzinfo=CT)
 
 ANSWER = {
     "market_view": "Growth and gold lead; long Treasuries are in a downtrend.",
@@ -56,7 +61,8 @@ def test_full_run_with_claude(tmp_path, prices, capsys):
     cfg, csv = write_settings(tmp_path, prices)
     captured: list = []
     rc = main(["--config", str(cfg), "--prices-csv", str(csv),
-               "--journal", str(tmp_path / "none.csv")], client=fake_client(captured))
+               "--journal", str(tmp_path / "none.csv")], client=fake_client(captured),
+              now=MONDAY_PRE_OPEN)
     assert rc == 0
 
     req = captured[0]
@@ -69,6 +75,7 @@ def test_full_run_with_claude(tmp_path, prices, capsys):
     assert body["fallbacks"] == "default"
     assert "server-side-fallback-2026-07-01" in req["headers"]["anthropic-beta"]
     assert '"TLT": 0.1' in body["messages"][0]["content"]
+    assert body["messages"][0]["content"].startswith("Pre-open run.")
 
     report = capsys.readouterr().out
     assert "| SELL | TLT |" in report
@@ -76,6 +83,7 @@ def test_full_run_with_claude(tmp_path, prices, capsys):
     assert "SPY buy to 30.0%: target 30.0% is above the 20% position limit" in report
 
     run_dir = next((tmp_path / "runs").iterdir())
+    assert run_dir.name == "2026-12-14_074500_pre_open"
     result = json.loads((run_dir / "result.json").read_text())
     assert [t["ticker"] for t in result["approved_trades"]] == ["TLT", "QQQ", "GLD"]
     assert (run_dir / "signals.csv").exists()
@@ -84,6 +92,29 @@ def test_full_run_with_claude(tmp_path, prices, capsys):
 
 def test_signals_only_run(tmp_path, prices, capsys):
     cfg, csv = write_settings(tmp_path, prices)
-    assert main(["--config", str(cfg), "--prices-csv", str(csv), "--no-claude", "--no-save"]) == 0
+    assert main(["--config", str(cfg), "--prices-csv", str(csv), "--no-claude", "--no-save",
+                 "--session", "midday"], now=MONDAY_PRE_OPEN) == 0
     out = capsys.readouterr().out
     assert "Signals only" in out and "## Signal ranking" in out
+    assert out.startswith("# Midday ETF recommendations, intraday prices of")
+
+
+def test_weekend_is_skipped(tmp_path, prices, capsys):
+    cfg, csv = write_settings(tmp_path, prices)
+    saturday = datetime(2026, 12, 19, 11, 30, tzinfo=CT)
+    assert main(["--config", str(cfg), "--prices-csv", str(csv), "--no-claude"], now=saturday) == 0
+    assert "market closed, skipping" in capsys.readouterr().out
+    assert not (tmp_path / "runs").exists()
+
+
+def test_pick_session_by_central_time():
+    assert pick_session(datetime(2026, 12, 14, 7, 45, tzinfo=CT)) == "pre_open"
+    assert pick_session(datetime(2026, 12, 14, 11, 30, tzinfo=CT)) == "midday"
+
+
+def test_midday_skips_when_no_prices_for_today(tmp_path, prices, capsys, monkeypatch):
+    cfg, _ = write_settings(tmp_path, prices)
+    monkeypatch.setattr("etf_trade.cli.fetch_prices", lambda tickers, period: prices)
+    holiday_noon = datetime(2026, 12, 25, 11, 30, tzinfo=CT)  # prices end in 2026-02
+    assert main(["--config", str(cfg), "--no-claude"], now=holiday_noon) == 0
+    assert "Skipping midday run" in capsys.readouterr().out

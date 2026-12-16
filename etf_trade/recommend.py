@@ -24,7 +24,7 @@ class Recommendation(BaseModel):
 
 
 SYSTEM_PROMPT = """You are an ETF portfolio analyst for a single individual investor. \
-Each day you receive quantitative signals for a fixed list of ETFs, the investor's \
+Twice each trading day, before the open and at midday, you receive quantitative signals for a fixed list of ETFs, the investor's \
 current holdings, and the investor's risk rules. You recommend target weights for the \
 account. The investor reads your recommendations and places every trade by hand, so \
 be concrete and explain each pick in one or two plain sentences that cite the signals.
@@ -59,6 +59,7 @@ def build_user_prompt(
     risk: dict[str, Any],
     trades_left: int,
     headlines: dict[str, list[str]] | None = None,
+    session: str = "pre_open",
 ) -> str:
     cols = ["rank", "score", "price", "mom_3m", "mom_6m", "mom_12m", "trend",
             "above_200dma", "volatility"]
@@ -70,8 +71,14 @@ def build_user_prompt(
     table["price"] = table["price"].round(2)
 
     as_of = signals["as_of"].max()
+    if session == "midday":
+        header = (f"Midday run. Signals use today's intraday prices ({as_of}); the latest "
+                  "day is not a full session. The investor also got a pre-open "
+                  "recommendation today, so change course only if something moved.")
+    else:
+        header = f"Pre-open run. Signals as of market close {as_of}."
     parts = [
-        f"Signals as of market close {as_of} (decimals: 0.05 = 5%):",
+        f"{header} (decimals: 0.05 = 5%):",
         table.to_csv(),
         "Current holdings (weights of the account; the rest is cash):",
         json.dumps(holdings or {}, indent=2) if holdings else "None, the account is all cash.",
