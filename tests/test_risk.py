@@ -6,7 +6,7 @@ ALLOWED = {"SPY", "QQQ", "TLT", "GLD", "XLE"}
 
 def rec(*picks, cash=0.5):
     return Recommendation(market_view="x", picks=[Pick(**p) for p in picks],
-                          cash_weight=cash, risks=[])
+                          cash_weight=cash, news_factors=[], risks=[])
 
 
 def p(ticker, action, w, conf="medium"):
