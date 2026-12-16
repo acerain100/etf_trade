@@ -196,3 +196,31 @@ def test_no_research_flag_skips_search(tmp_path, prices):
     assert main(["--config", str(cfg), "--prices-csv", str(csv), "--no-save", "--no-research"],
                 client=fake_client(captured), now=MONDAY_PRE_OPEN) == 0
     assert len(captured) == 1 and not captured[0]["body"].get("tools")
+
+
+def test_notifies_after_run_and_on_failure(tmp_path, prices, monkeypatch):
+    import pytest
+    import etf_trade.notify as nt
+    sent = []
+    monkeypatch.setattr(nt, "notify", lambda title, body, cfg, **kw: sent.append((title, body, cfg)))
+    cfg, csv = write_settings(tmp_path, prices)
+    settings = yaml.safe_load(cfg.read_text())
+    settings["notify"] = {"enabled": True}
+    cfg.write_text(yaml.safe_dump(settings))
+
+    captured: list = []
+    assert main(["--config", str(cfg), "--prices-csv", str(csv), "--no-save"],
+                client=fake_client(captured), now=MONDAY_PRE_OPEN) == 0
+    title, body, ncfg = sent[-1]
+    assert title == "ETF pre-open: 3 trades to consider"
+    assert body.splitlines()[0] == "SELL TLT 10% -> 0%" and "Cost $" in body
+    assert ncfg == {"enabled": True}
+
+    assert main(["--config", str(cfg), "--prices-csv", str(csv), "--no-save", "--no-notify"],
+                client=fake_client(captured), now=MONDAY_PRE_OPEN) == 0
+    assert len(sent) == 1
+
+    with pytest.raises(FileNotFoundError):
+        main(["--config", str(cfg), "--prices-csv", str(tmp_path / "missing.csv")],
+             now=MONDAY_PRE_OPEN)
+    assert sent[-1][0] == "ETF run failed"

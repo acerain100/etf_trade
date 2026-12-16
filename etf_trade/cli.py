@@ -34,6 +34,22 @@ def pick_session(now_local: datetime, market_open: str = "08:30",
 
 
 def main(argv: list[str] | None = None, client=None, now: datetime | None = None) -> int:
+    try:
+        return _main(argv, client, now)
+    except Exception as e:
+        # Tell the phone / Mac when a scheduled run breaks, then fail as before.
+        pre = argparse.ArgumentParser(add_help=False)
+        pre.add_argument("--config", default="config/settings.yaml")
+        pre.add_argument("--no-notify", action="store_true")
+        known, _ = pre.parse_known_args(argv)
+        if not known.no_notify:
+            from .notify import load_notify_config, notify
+            notify("ETF run failed", f"{type(e).__name__}: {e}"[:300],
+                   load_notify_config(known.config), tags=["warning"], priority=4)
+        raise
+
+
+def _main(argv: list[str] | None = None, client=None, now: datetime | None = None) -> int:
     ap = argparse.ArgumentParser(prog="etf_trade",
                                  description="Rank ETFs and get trade recommendations from Claude.")
     ap.add_argument("--config", default="config/settings.yaml")
@@ -44,6 +60,8 @@ def main(argv: list[str] | None = None, client=None, now: datetime | None = None
     ap.add_argument("--no-claude", action="store_true",
                     help="only compute and print the signal ranking")
     ap.add_argument("--no-save", action="store_true", help="do not write a run folder")
+    ap.add_argument("--no-notify", action="store_true",
+                    help="do not send phone or Mac notifications for this run")
     ap.add_argument("--no-research", action="store_true",
                     help="skip the web search for news and policy")
     ap.add_argument("--session", choices=["auto", *SESSIONS], default="auto",
@@ -135,4 +153,8 @@ def main(argv: list[str] | None = None, client=None, now: datetime | None = None
                            rec, checked, meta, now=now_local, session=session,
                            research=research)
         print(f"Saved this run to {run_dir}/", file=sys.stderr)
+    if not args.no_notify:
+        from .notify import etf_summary, notify
+        title, body = etf_summary(session, signals, checked, (meta or {}).get("cost_estimate"))
+        notify(title, body, settings.get("notify") or {}, tags=["chart_with_upwards_trend"])
     return 0

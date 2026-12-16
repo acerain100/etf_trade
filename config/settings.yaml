@@ -113,3 +113,18 @@ news:
   headlines_per_ticker: 3
 
 runs_dir: runs
+
+# --- Notifications (off by default) -------------------------------------------
+# After each ETF run, stock review and monthly stock check, send a short summary
+# to your phone (ntfy app, free, no account) and as a Mac notification.
+# Setup steps are in the README under "Notifications". A failed notification
+# never fails a run.
+notify:
+  enabled: false
+  ntfy:
+    enabled: true
+    server: https://ntfy.sh
+    topic: null               # leave null: the topic is read from the ETF_TRADE_NTFY_TOPIC
+                              # env var or config/ntfy_topic (git-ignored, made by --setup)
+  mac:
+    enabled: true             # macOS banner via osascript; does nothing on other systems
