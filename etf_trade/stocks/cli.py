@@ -41,6 +41,10 @@ def _parser() -> argparse.ArgumentParser:
         p.add_argument("--fundamentals-csv", help="use saved fundamentals instead of downloading")
         p.add_argument("--prices-csv", help="use saved prices instead of downloading")
         p.add_argument("--no-save", action="store_true", help="do not write a run folder")
+        p.add_argument("--no-notify", action="store_true",
+                       help="do not send phone or Mac notifications for this run")
+        p.add_argument("--settings", default="config/settings.yaml",
+                       help="main settings file (its notify: section is used)")
 
     r = sub.add_parser("review", help="quarterly review with Claude")
     common(r)
@@ -58,6 +62,18 @@ def _parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None, client=None, now: datetime | None = None) -> int:
     args = _parser().parse_args(argv)
+    try:
+        return _main(args, client, now)
+    except Exception as e:
+        if not getattr(args, "no_notify", False):
+            from ..notify import load_notify_config, notify
+            notify(f"Stock {args.command} failed", f"{type(e).__name__}: {e}"[:300],
+                   load_notify_config(getattr(args, "settings", "config/settings.yaml")),
+                   tags=["warning"], priority=4)
+        raise
+
+
+def _main(args: argparse.Namespace, client=None, now: datetime | None = None) -> int:
     cfg = load_stock_settings(args.config)
     now = now or datetime.now(TZ)
     today = now.date()
@@ -150,4 +166,11 @@ def main(argv: list[str] | None = None, client=None, now: datetime | None = None
         run_dir = save_run(cfg.get("runs_dir", "runs/stocks"), args.command, md, table,
                            inputs, result, now=now)
         print(f"Saved this run to {run_dir}/", file=sys.stderr)
+    if not args.no_notify:
+        from ..notify import load_notify_config, notify, stock_check_summary, stock_review_summary
+        if args.command == "check":
+            title, body = stock_check_summary(flags)
+        else:
+            title, body = stock_review_summary(checked, (result or {}).get("cost_estimate"), flags)
+        notify(title, body, load_notify_config(args.settings), tags=["bar_chart"])
     return 0

@@ -284,3 +284,22 @@ def test_monthly_check(files, capsys):
     assert out.startswith("# Monthly stock check, 2027-02-22")
     assert "**PFE**: fails the fundamentals screen" in out
     assert (next((files / "runs").iterdir()) / "report.md").exists()
+
+
+def test_stock_runs_notify(files, monkeypatch):
+    import etf_trade.notify as nt
+    sent = []
+    monkeypatch.setattr(nt, "notify", lambda title, body, cfg, **kw: sent.append((title, body, cfg)))
+    (files / "settings.yaml").write_text(yaml.safe_dump({"notify": {"enabled": True}}))
+    extra = ("--no-save", "--settings", str(files / "settings.yaml"))
+
+    assert main(args(files, "check", *extra), now=REVIEW_DAY) == 0
+    title, body, cfg = sent[-1]
+    assert title == "Monthly stock check: 1 flag" and body.startswith("PFE: fails the fundamentals screen")
+    assert cfg == {"enabled": True}
+
+    assert main(args(files, "review", "--no-research", *extra), client=fake_client([]),
+                now=REVIEW_DAY) == 0
+    title, body, _ = sent[-1]
+    assert title == "Stock review: 2 trades to consider"
+    assert body.splitlines()[:2] == ["SELL PFE 3.0% -> 0.0%", "BUY MSFT 0.0% -> 5.0%"]

@@ -111,6 +111,43 @@ Schedule (cron, 6 PM on the 22nd):
 0 18 22 1,3,4,6,7,9,10,12 *     /path/to/etf_trade/scripts/run_stocks.sh check
 ```
 
+## Notifications (phone and Mac)
+
+After each ETF run, stock review and monthly stock check, the script can send a
+short summary: the run type, the trades to consider and the cost. It sends the
+summary to your phone through the free [ntfy](https://ntfy.sh) app (no account
+needed) and as a Mac notification. A failed run also sends an alert.
+Notifications are off by default, and a failed notification never stops a run.
+
+**Phone (ntfy)**
+
+1. Install **ntfy** on your phone: App Store (iPhone) or Google Play (Android).
+2. In the etf_trade folder, create a private topic name:
+   ```
+   python -m etf_trade.notify --setup
+   ```
+   This saves a random topic such as `etf-trade-k3V9...` to `config/ntfy_topic`.
+   That file is git-ignored. You can set the `ETF_TRADE_NTFY_TOPIC` environment
+   variable instead.
+3. In the ntfy app, tap **+**, paste the topic, leave the server as `ntfy.sh`,
+   and tap **Subscribe**.
+4. In `config/settings.yaml`, set `notify:` → `enabled: true`.
+5. Send a test message: `python -m etf_trade.notify --test`
+
+Anyone who knows the topic name can read its messages. The messages hold
+tickers, weights and costs but no account details. Keep the topic private, and
+run `--setup` again after deleting `config/ntfy_topic` if you want a new one.
+
+**Mac**
+
+Mac notifications use the built-in `osascript` command, so there is nothing to
+install. The first time, macOS may ask whether to allow notifications from
+**Script Editor**. If no banner appears, turn it on under System Settings →
+Notifications → Script Editor. On other systems this channel does nothing. To
+use only one channel, set `ntfy: enabled: false` or `mac: enabled: false`.
+
+Add `--no-notify` to any run to skip notifications for that run.
+
 ## Configuration
 
 Everything lives in `config/settings.yaml`:
@@ -126,6 +163,7 @@ Everything lives in `config/settings.yaml`:
 - `claude`: model, effort, and server-side fallback if a request is declined.
 - `research`: the web-search step (on by default), its search cap and lookback.
 - `news`: older yfinance headline feed, off by default.
+- `notify`: phone (ntfy) and Mac notifications, off by default.
 
 ## Tests
 
