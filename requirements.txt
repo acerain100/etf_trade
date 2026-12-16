@@ -1,0 +1,7 @@
+anthropic>=2.21
+yfinance>=0.2.54
+pandas>=2.0
+numpy>=1.24
+pydantic>=2.0
+PyYAML>=6.0
+pytest>=8.0
